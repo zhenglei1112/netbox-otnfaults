@@ -2233,6 +2233,17 @@ class OtnPathGroup(OtnBaseModel):
     def get_absolute_url(self):
         return reverse('plugins:netbox_otnfaults:otnpathgroup', args=[self.pk])
 
+    def clear_paths(self) -> int:
+        with transaction.atomic():
+            OtnPathGroup.objects.select_for_update().get(pk=self.pk)
+            count = self.paths.count()
+            self.paths.clear()
+        return count
+
+    def clear_sites(self) -> int:
+        _, deleted_by_model = self.group_sites.all().delete()
+        return deleted_by_model.get(OtnPathGroupSite._meta.label, 0)
+
 
 class OtnPathGroupSite(OtnBaseModel):
     """路径组与站点的中间关系模型，包含站点角色和排序"""

@@ -1,6 +1,6 @@
 from netbox.views import generic
 from django.shortcuts import get_object_or_404, redirect, render
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest
 from utilities.views import register_model_view, ViewTab
 from django_tables2 import RequestConfig
 from .models import (
@@ -36,12 +36,12 @@ from datetime import timedelta
 from django.views.generic import View
 from django.contrib import messages
 from django.contrib.auth.mixins import PermissionRequiredMixin
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Count, Q
 import json
 from typing import Any
 from django.core.serializers.json import DjangoJSONEncoder
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.conf import settings
 from django.urls import reverse
 from urllib.parse import urlencode
@@ -858,6 +858,35 @@ class OtnPathGroupEditView(generic.ObjectEditView):
     """路径组编辑视图"""
     queryset = OtnPathGroup.objects.all()
     form = OtnPathGroupForm
+
+
+class OtnPathGroupClearMembersView(View):
+    """清除路径组成员并在详情页显示操作结果。"""
+
+    def post(self, request: HttpRequest, pk: int) -> HttpResponse:
+        member_type = request.POST.get('member_type')
+        if member_type not in ('paths', 'sites'):
+            return HttpResponseBadRequest('无效的路径组成员类型。')
+
+        groups = OtnPathGroup.objects.restrict(request.user, 'view')
+        if member_type == 'paths':
+            groups = groups.restrict(request.user, 'change')
+        elif not request.user.has_perm('netbox_otnfaults.add_otnpathgroupsite'):
+            raise PermissionDenied
+
+        group = get_object_or_404(groups, pk=pk)
+        try:
+            if member_type == 'paths':
+                summary = f'成功清除 {group.clear_paths()} 条路径'
+            else:
+                summary = f'成功清除 {group.clear_sites()} 个站点'
+        except DatabaseError:
+            logger.exception('Failed to clear %s from path group %s', member_type, pk)
+            messages.error(request, '清除失败，请稍后重试。')
+        else:
+            messages.success(request, summary)
+
+        return redirect(group.get_absolute_url())
 
 
 class OtnPathGroupCopyMembersView(PermissionRequiredMixin, View):

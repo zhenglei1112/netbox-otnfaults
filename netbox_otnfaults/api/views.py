@@ -548,12 +548,9 @@ def path_group_clear_paths(request, pk):
             'error': f'路径组 {pk} 不存在'
         }, status=404)
     
-    count = path_group.paths.count()
-    path_group.paths.clear()
-    
     return Response({
         'success': True,
-        'cleared_paths': count
+        'cleared_paths': path_group.clear_paths()
     })
 
 
@@ -574,12 +571,9 @@ def path_group_clear_sites(request, pk):
             'error': f'路径组 {pk} 不存在'
         }, status=404)
     
-    count = OtnPathGroupSite.objects.filter(path_group=path_group).count()
-    OtnPathGroupSite.objects.filter(path_group=path_group).delete()
-    
     return Response({
         'success': True,
-        'cleared_sites': count
+        'cleared_sites': path_group.clear_sites()
     })
 
 
