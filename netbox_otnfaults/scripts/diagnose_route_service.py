@@ -85,7 +85,7 @@ class CheckUnknownSitesScript(Script):
                 if closest_site_a:
                     self.log_success(
                         f"🔹 路径 [{path.name}] (描述: {path.description}) A端当前为未指定 - "
-                        f"起点坐标({start_coord[0]}, {start_coord[1]}), 推荐最近站点: "
+                        f"起点坐标({float(start_coord[0]):.6f}, {float(start_coord[1]):.6f}), 推荐最近站点: "
                         f"【{closest_site_a.name}】 (距离: {min_dist_a:.2f} km)"
                     )
                     if min_dist_a <= 1.0:
@@ -111,7 +111,7 @@ class CheckUnknownSitesScript(Script):
                 if closest_site_z:
                     self.log_success(
                         f"🔸 路径 [{path.name}] (描述: {path.description}) Z端当前为未指定 - "
-                        f"终点坐标({end_coord[0]}, {end_coord[1]}), 推荐最近站点: "
+                        f"终点坐标({float(end_coord[0]):.6f}, {float(end_coord[1]):.6f}), 推荐最近站点: "
                         f"【{closest_site_z.name}】 (距离: {min_dist_z:.2f} km)"
                     )
                     if min_dist_z <= 1.0:

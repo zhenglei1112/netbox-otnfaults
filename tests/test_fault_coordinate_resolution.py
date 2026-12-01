@@ -1,4 +1,6 @@
+import ast
 from pathlib import Path
+from typing import Any
 import unittest
 
 
@@ -11,6 +13,20 @@ VIEWS_PATH = REPO_ROOT / "netbox_otnfaults" / "views.py"
 
 
 class FaultCoordinateResolutionTestCase(unittest.TestCase):
+    def test_multiline_midpoint_uses_points_across_segments(self) -> None:
+        tree = ast.parse(COORDS_PATH.read_text(encoding='utf-8'))
+        names = {'path_geometry_coordinates', '_geometry_midpoint'}
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+        namespace = {'Any': Any}
+        exec(compile(ast.Module(body=functions, type_ignores=[]), str(COORDS_PATH), 'exec'), namespace)
+
+        geometry = {
+            'type': 'MultiLineString',
+            'coordinates': [[[120, 30], [121, 31]], [], [[123, 33], [124, 34]]],
+        }
+        self.assertEqual(namespace['_geometry_midpoint'](geometry), (33, 123))
+        self.assertIsNone(namespace['_geometry_midpoint']({'type': 'MultiLineString', 'coordinates': [[]]}))
+
     def test_shared_resolver_documents_the_unified_fallback_order(self) -> None:
         self.assertTrue(COORDS_PATH.exists(), "shared fault coordinate resolver should exist")
         source = COORDS_PATH.read_text(encoding="utf-8")

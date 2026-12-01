@@ -165,13 +165,19 @@ def _find_path_between_sites(a_site: Any, z_site: Any) -> Any:
         return None
 
 
-def _geometry_midpoint(geometry: Any) -> tuple[float, float] | None:
+def path_geometry_coordinates(geometry: Any) -> list[list[float]]:
     if isinstance(geometry, dict):
         coords = geometry.get('coordinates')
+        if geometry.get('type') == 'MultiLineString' and isinstance(coords, list):
+            coords = [point for line in coords if isinstance(line, list) for point in line]
     else:
         coords = geometry
+    return coords if isinstance(coords, list) else []
 
-    if not isinstance(coords, list) or not coords:
+
+def _geometry_midpoint(geometry: Any) -> tuple[float, float] | None:
+    coords = path_geometry_coordinates(geometry)
+    if not coords:
         return None
 
     midpoint = coords[len(coords) // 2]

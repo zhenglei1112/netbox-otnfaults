@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 
 import django_tables2 as tables
 from django.utils.html import format_html
@@ -1015,6 +1016,14 @@ class BareFiberServiceTable(NetBoxTable):
         )
 
 
+class CoordinateColumn(tables.Column):
+    def render(self, value: Decimal) -> str:
+        return f'{value:.6f}'
+
+    def value(self, value: Decimal) -> Decimal:
+        return value
+
+
 class CutoverTaskTable(NetBoxTable):
     """割接管理列表表格"""
     cutover_no = tables.Column(linkify=True, verbose_name='割接编号')
@@ -1026,6 +1035,8 @@ class CutoverTaskTable(NetBoxTable):
     cutover_location = tables.Column(verbose_name='割接具体地点')
     interruption_location_a = tables.Column(linkify=True, verbose_name='割接位置A端站点')
     interruption_location = columns.ManyToManyColumn(linkify_item=True, verbose_name='割接位置Z端站点')
+    cutover_longitude = CoordinateColumn(verbose_name='割接位置经度')
+    cutover_latitude = CoordinateColumn(verbose_name='割接位置纬度')
     resource_type = columns.ChoiceFieldColumn(verbose_name='光纤来源')
     cable_route = columns.ChoiceFieldColumn(verbose_name='光缆路由属性')
     resource_owner = columns.ChoiceFieldColumn(verbose_name='资源所有者')

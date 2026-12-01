@@ -1,5 +1,5 @@
 {% extends is_minimal_map|yesno:'netbox_otnfaults/base_minimal.html,base/layout.html' %}
-{% load static %}
+{% load static l10n %}
 {% block title %}{{ mode_config.title }}{% if header_info %} - {{ header_info }}{% endif %}{% endblock %}
 
 {% block content %}
@@ -161,9 +161,9 @@
     userGeojsonUrl: '{% static "netbox_otnfaults/data/中国_省.geojson" %}',
     {% if colors_config %}colorsConfig: {{ colors_config|safe }},{% endif %}
     {% if fault_list_url %}faultListUrl: '{{ fault_list_url }}',{% endif %}
-    {% if target_lat %}targetLat: {{ target_lat }},{% endif %}
-    {% if target_lng %}targetLng: {{ target_lng }},{% endif %}
-    {% if highlight_path_data %}highlightPathData: {{ highlight_path_data|safe }},{% endif %}
+    {% if target_lat is not None %}targetLat: {{ target_lat|unlocalize }},{% endif %}
+    {% if target_lng is not None %}targetLng: {{ target_lng|unlocalize }},{% endif %}
+    {% if highlight_path_data %}highlightPathData: JSON.parse('{{ highlight_path_data|escapejs }}'),{% endif %}
     {% if highlight_sites_data %}highlightSitesData: {{ highlight_sites_data|safe }},{% endif %}
     {% if path_name %}pathName: '{{ path_name }}',{% endif %}
     {% if path_group_id %}pathGroupId: {{ path_group_id }},{% endif %}

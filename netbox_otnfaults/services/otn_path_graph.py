@@ -208,7 +208,7 @@ class OtnPathGraphService:
             node = self.find_nearest_node(wp['lng'], wp['lat'], max_distance=100000)
             if node is None:
                 # 找不到最近节点，返回直线
-                print(f'[OtnPathGraphService] 途经点 ({wp["lng"]}, {wp["lat"]}) 附近没有 OTN 路径，使用直线')
+                print(f'[OtnPathGraphService] 途经点 ({wp["lng"]:.6f}, {wp["lat"]:.6f}) 附近没有 OTN 路径，使用直线')
                 return self._fallback_straight_line(waypoints)
             route_nodes.append(node)
         

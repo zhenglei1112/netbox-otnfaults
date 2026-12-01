@@ -304,9 +304,9 @@ class UpdateSiteProvincesFromArcGIS(Script):
             
             # 中国大致经纬度范围
             if not (3.86 <= lat <= 53.55):  # 中国纬度范围
-                return False, f"纬度 {lat} 超出中国范围"
+                return False, f"纬度 {lat:.6f} 超出中国范围"
             if not (73.66 <= lng <= 135.05):  # 中国经度范围
-                return False, f"经度 {lng} 超出中国范围"
+                return False, f"经度 {lng:.6f} 超出中国范围"
             
             return True, "坐标有效"
             

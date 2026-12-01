@@ -33,14 +33,18 @@ const LocationModePlugin = {
     // 0.6 初始化网络拓扑图层开关 (仅路径组模式)
     this._initPathGroupTopologyToggle();
 
-    // 1. 处理高亮路径 (Path / PathGroup 模式)
+    // 1. 处理高亮路径
     if (this.config.highlightPathData) {
       this._initHighlightPath(this.config.highlightPathData);
     }
 
-    // 1.5. 处理高亮站点 (PathGroup 模式)
-    if (this.config.highlightSitesData && this.config.highlightSitesData.length > 0) {
-      this._initHighlightSites(this.config.highlightSitesData);
+    // 1.5. 处理高亮站点和初始视野
+    const sitesData = this.config.highlightSitesData || [];
+    if (sitesData.length > 0) {
+      this._initHighlightSites(sitesData);
+    }
+    if (this.config.mode === 'location' && (sitesData.length > 0 || this.config.highlightPathData)) {
+      this._fitHighlightedSitesBounds(sitesData);
     }
 
     // 1.6. 路径组模式使用路径与站点的合并边界作为初始视野
@@ -51,9 +55,9 @@ const LocationModePlugin = {
 
     // 2. 处理目标位置标记 (Location 模式)
     if (
-      !this.config.highlightPathData &&
-      this.config.targetLat &&
-      this.config.targetLng
+      (this.config.mode === 'location' || !this.config.highlightPathData) &&
+      this.config.targetLat != null &&
+      this.config.targetLng != null
     ) {
       this._initTargetMarker(this.config.targetLat, this.config.targetLng);
     }
@@ -245,15 +249,15 @@ const LocationModePlugin = {
     map.on('mouseleave', 'highlight-sites-layer', () => {
       map.getCanvas().style.cursor = '';
     });
-
-    if (this.config.mode === 'location') {
-      this._fitHighlightedSitesBounds(sitesData);
-    }
   },
 
   _fitHighlightedSitesBounds(sitesData) {
     const map = this.map;
     const bounds = new maplibregl.LngLatBounds();
+
+    this._getHighlightPathFeatures(this.config.highlightPathData).forEach(({ geometry }) => {
+      this._extendBoundsWithGeometry(bounds, geometry);
+    });
 
     sitesData.forEach((site) => {
       if (site.lng != null && site.lat != null) {
@@ -303,13 +307,16 @@ const LocationModePlugin = {
   _getHighlightPathFeatures(highlightPathData) {
     if (!highlightPathData) return [];
 
-    if (highlightPathData.type === "FeatureCollection") {
-      return highlightPathData.features || [];
-    }
-    if (highlightPathData.type === "Feature" && highlightPathData.geometry) {
-      return [highlightPathData];
-    }
-    return [];
+    const features = highlightPathData.type === "FeatureCollection"
+      ? highlightPathData.features
+      : [highlightPathData];
+    if (!Array.isArray(features)) return [];
+    return features.filter((feature) => {
+      const geometry = feature?.geometry;
+      return feature?.type === "Feature" &&
+        (geometry?.type === "LineString" || geometry?.type === "MultiLineString") &&
+        Array.isArray(geometry.coordinates) && geometry.coordinates.length > 0;
+    });
   },
 
   _extendBoundsWithGeometry(bounds, geometry) {
@@ -327,34 +334,15 @@ const LocationModePlugin = {
       coordinates.forEach((item) => extendCoordinates(item));
     };
 
-    extendCoordinates(geometry.coordinates);
+    extendCoordinates(geometry?.coordinates);
   },
 
   _initHighlightPath(highlightPathData) {
     const map = this.map;
     const mapBase = this.mapBase;
 
-    let allFeatures = [];
-    const isFeatureCollection = highlightPathData.type === "FeatureCollection";
-
-    if (isFeatureCollection) {
-      allFeatures = highlightPathData.features || [];
-    } else if (
-      highlightPathData.type === "Feature" &&
-      highlightPathData.geometry
-    ) {
-      allFeatures = [highlightPathData];
-    }
-
+    const allFeatures = this._getHighlightPathFeatures(highlightPathData);
     if (allFeatures.length === 0) return;
-
-    // 计算边界
-    const bounds = new maplibregl.LngLatBounds();
-    allFeatures.forEach((feature) => {
-      if (feature.geometry && feature.geometry.coordinates) {
-        feature.geometry.coordinates.forEach((c) => bounds.extend(c));
-      }
-    });
 
     // 添加源
     mapBase.addGeoJsonSource("highlight-path", {
@@ -362,8 +350,9 @@ const LocationModePlugin = {
       features: allFeatures,
     });
 
-    // 区分：路径组(多条)显示静态红色，单条路径显示动画 (统一逻辑)
-    // 路径高亮底层：金色轮廓线
+    const isLocation = this.config.mode === 'location';
+    const visibility = isLocation ? 'visible' : 'none';
+
     // 插入到站点图层之前，避免遮挡站点
     const beforeLayerId = map.getLayer('netbox-sites-layer') ? 'netbox-sites-layer' : undefined;
 
@@ -372,11 +361,11 @@ const LocationModePlugin = {
       type: "line",
       source: "highlight-path",
       paint: {
-        "line-color": "#FFD700", // 金色
-        "line-width": ["interpolate", ["linear"], ["zoom"], 3, 2, 6, 3, 10, 4],
+        "line-color": isLocation ? '#fff' : '#FFD700',
+        "line-width": isLocation ? 6 : ["interpolate", ["linear"], ["zoom"], 3, 2, 6, 3, 10, 4],
         "line-opacity": 0.8,
       },
-      layout: { visibility: "none" }, // 初始隐藏，动画结束后显示
+      layout: { visibility, 'line-cap': 'round', 'line-join': 'round' },
     }, beforeLayerId);
 
     // 路径高亮顶层
@@ -385,12 +374,14 @@ const LocationModePlugin = {
       type: "line",
       source: "highlight-path",
       paint: {
-        "line-color": "#FFD700",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1.5, 6, 2, 10, 3],
+        "line-color": isLocation ? '#dc3545' : '#FFD700',
+        "line-width": isLocation ? 4 : ["interpolate", ["linear"], ["zoom"], 3, 1.5, 6, 2, 10, 3],
         "line-opacity": 0.9,
       },
-      layout: { visibility: "none" },
+      layout: { visibility, 'line-cap': 'round', 'line-join': 'round' },
     }, beforeLayerId);
+
+    if (isLocation) return;
 
     // 启动 Deck.gl 动画
     // 单条或多条均支持
@@ -429,7 +420,10 @@ const LocationModePlugin = {
     }
 
     // 自动缩放
-    if (this.config.mode !== 'pathgroup' && !bounds.isEmpty()) {
+    if (this.config.mode === 'path') {
+      const bounds = new maplibregl.LngLatBounds();
+      allFeatures.forEach(({ geometry }) => this._extendBoundsWithGeometry(bounds, geometry));
+      if (bounds.isEmpty()) return;
       map.fitBounds(bounds, { padding: 80, maxZoom: 12 });
       // 设置 Home 按钮的重置目标为当前边界
       if (this.mapBase && typeof this.mapBase.setHomeBounds === "function") {
@@ -443,7 +437,7 @@ const LocationModePlugin = {
       .setLngLat([lng, lat])
       .setPopup(
         new maplibregl.Popup({ offset: 25 }).setHTML(
-          `<div style="padding:5px;"><b>目标位置</b><br>${lat}, ${lng}</div>`
+          `<div style="padding:5px;"><b>目标位置</b><br>${lat.toFixed(6)}, ${lng.toFixed(6)}</div>`
         )
       )
       .addTo(this.map);

@@ -14,10 +14,16 @@ NetBox自定义脚本：更新特定故障分类的坐标信息
 3. 运行脚本
 """
 
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from dcim.models import Site
 from extras.scripts import Script, BooleanVar
 from netbox_otnfaults.models import OtnFault, FaultCategoryChoices
+
+
+def _coordinate_text(value: Decimal | float | None) -> str:
+    return f'{value:.6f}' if value is not None else '—'
 
 
 class UpdateFaultCoordinates(Script):
@@ -113,9 +119,9 @@ class UpdateFaultCoordinates(Script):
                 self.log_info(f"故障 {fault.fault_number} 当前状态：")
                 self.log_info(f"  分类：{category_display}")
                 self.log_info(f"  A端站点：{a_site.name} (ID: {a_site.id})")
-                self.log_info(f"  A端站点坐标：纬度={a_site.latitude}, 经度={a_site.longitude}")
+                self.log_info(f"  A端站点坐标：纬度={a_site.latitude:.6f}, 经度={a_site.longitude:.6f}")
                 self.log_info(f"  Z端站点：{current_z_site_names}")
-                self.log_info(f"  当前故障坐标：纬度={current_lat}, 经度={current_lon}")
+                self.log_info(f"  当前故障坐标：纬度={_coordinate_text(current_lat)}, 经度={_coordinate_text(current_lon)}")
             
             # 准备更新操作
             operations = []
@@ -130,7 +136,10 @@ class UpdateFaultCoordinates(Script):
             coordinate_updated = False
             
             if current_lat != new_lat or current_lon != new_lon:
-                operations.append(f"更新故障坐标：({current_lat}, {current_lon}) → ({new_lat}, {new_lon})")
+                operations.append(
+                    f"更新故障坐标：({_coordinate_text(current_lat)}, {_coordinate_text(current_lon)})"
+                    f" → ({new_lat:.6f}, {new_lon:.6f})"
+                )
                 coordinate_updated = True
             
             # 如果没有需要执行的操作
@@ -168,13 +177,13 @@ class UpdateFaultCoordinates(Script):
                         if current_z_sites:
                             success_message += f"清除了Z端站点，"
                         if coordinate_updated:
-                            success_message += f"使用A端站点坐标({new_lat}, {new_lon})更新了故障坐标"
+                            success_message += f"使用A端站点坐标({new_lat:.6f}, {new_lon:.6f})更新了故障坐标"
                         
                         # 详细日志：显示更新后的状态
                         if verbose:
                             self.log_info(f"故障 {fault.fault_number} 更新后状态：")
                             self.log_info(f"  Z端站点：{list(fault.interruption_location.all())}")
-                            self.log_info(f"  故障坐标：纬度={fault.interruption_latitude}, 经度={fault.interruption_longitude}")
+                            self.log_info(f"  故障坐标：纬度={fault.interruption_latitude:.6f}, 经度={fault.interruption_longitude:.6f}")
                         
                         return True, success_message
                     else:

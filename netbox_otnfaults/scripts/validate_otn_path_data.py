@@ -89,8 +89,8 @@ def validate_otn_paths():
                 lats.append(coord[1])
     
     if lngs and lats:
-        print(f"   - 经度范围: {min(lngs):.4f} ~ {max(lngs):.4f}")
-        print(f"   - 纬度范围: {min(lats):.4f} ~ {max(lats):.4f}")
+        print(f"   - 经度范围: {min(lngs):.6f} ~ {max(lngs):.6f}")
+        print(f"   - 纬度范围: {min(lats):.6f} ~ {max(lats):.6f}")
     
     print("\n" + "=" * 60)
     print("✅ 数据验证完成")

@@ -345,8 +345,8 @@ class FixFaultSitesByPath(Script):
             fault_lat = fault.interruption_latitude
             fault_lon = fault.interruption_longitude
             
-            if verbose:
-                self.log_info(f"处理故障 {fault.fault_number}，坐标：({fault_lat}, {fault_lon})")
+            if verbose and fault_lat is not None and fault_lon is not None:
+                self.log_info(f"处理故障 {fault.fault_number}，坐标：({fault_lat:.6f}, {fault_lon:.6f})")
             
             # 查找包含故障点的路径
             matching_paths = self.find_paths_containing_point(

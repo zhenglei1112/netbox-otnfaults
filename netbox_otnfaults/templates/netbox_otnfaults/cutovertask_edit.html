@@ -346,8 +346,10 @@
         // 监听来自 iframe 地图窗口的消息
         window.addEventListener('message', function(event) {
             if (event.data && event.data.type === 'OTN_LOCATION_PICKED') {
-                document.getElementById('id_cutover_latitude').value = event.data.lat;
-                document.getElementById('id_cutover_longitude').value = event.data.lng;
+                const { lat, lng } = event.data;
+                if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+                document.getElementById('id_cutover_latitude').value = lat.toFixed(6);
+                document.getElementById('id_cutover_longitude').value = lng.toFixed(6);
                 hideModal();
             }
             if (event.data && event.data.type === 'OTN_LOCATION_CANCEL') {

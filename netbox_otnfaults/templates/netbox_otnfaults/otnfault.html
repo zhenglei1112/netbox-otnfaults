@@ -148,10 +148,10 @@
             {% else %}
               —
             {% endif %}
-            {% if object.interruption_longitude and object.interruption_latitude %}
+            {% if object.interruption_longitude is not None and object.interruption_latitude is not None %}
               <span class="mx-2 text-muted">|</span>
               <span class="text-muted small">GPS:</span>
-              <span>{{ object.interruption_latitude }}, {{ object.interruption_longitude }}</span>
+              <span>{{ object.interruption_latitude|floatformat:"6u" }}, {{ object.interruption_longitude|floatformat:"6u" }}</span>
             {% endif %}
             <div class="position-absolute top-50 end-0 me-2 translate-middle-y d-print-none">
               {% url 'plugins:netbox_otnfaults:location_map' as location_map_url %}

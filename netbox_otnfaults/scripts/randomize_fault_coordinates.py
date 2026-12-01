@@ -314,8 +314,8 @@ class RandomizeFaultCoordinates(Script):
             # 显示热点区域详情
             self.log_info("热点区域定义：")
             for i, region in enumerate(hotspot_regions):
-                self.log_info(f"  区域{i+1}: 经度[{region['min_lon']:.1f}-{region['max_lon']:.1f}], "
-                            f"纬度[{region['min_lat']:.1f}-{region['max_lat']:.1f}], 权重:{region['weight']}")
+                self.log_info(f"  区域{i+1}: 经度[{region['min_lon']:.6f}-{region['max_lon']:.6f}], "
+                            f"纬度[{region['min_lat']:.6f}-{region['max_lat']:.6f}], 权重:{region['weight']}")
             
             # 显示一些示例坐标
             if updated_count >= 3:

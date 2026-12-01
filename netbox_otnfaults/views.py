@@ -70,6 +70,7 @@ from .services.fault_map_data import (
     build_cutover_map_payload,
 )
 from .services.fault_coordinates import (
+    path_geometry_coordinates,
     resolve_fault_coordinates,
     resolve_cutover_coordinates,
     resolve_location_coordinates,
@@ -1027,13 +1028,14 @@ class LocationMapView(PermissionRequiredMixin, View):
     """
     permission_required = 'netbox_otnfaults.view_otnfault'
 
-    def get(self, request):
+    def get(self, request: HttpRequest) -> HttpResponse:
         # 解析 ?q=lat,lng 参数
         q = request.GET.get('q', '')
         target_lat, target_lng = self._parse_coordinates(q)
         
         # 解析 picker 参数
         is_picker = request.GET.get('picker') == 'true'
+        fault_id = request.GET.get('fault', '')
         a_site_id = request.GET.get('a_site', '')
         z_sites_param = request.GET.get('z_sites', '')
         location_site_ids = []
@@ -1052,7 +1054,6 @@ class LocationMapView(PermissionRequiredMixin, View):
             a_site_pk = None
         
         if target_lat is None and target_lng is None:
-            fault_id = request.GET.get('fault', '')
             cutover_id = request.GET.get('cutover', '')
             if fault_id:
                 try:
@@ -1105,15 +1106,13 @@ class LocationMapView(PermissionRequiredMixin, View):
                     geom = path.geometry
                     if isinstance(geom, list):
                         # 纯坐标数组格式，转换为 GeoJSON
-                        coords = geom
                         geometry_obj = {
                             'type': 'LineString',
-                            'coordinates': coords
+                            'coordinates': geom
                         }
                     else:
                         # GeoJSON 格式
                         geometry_obj = geom
-                        coords = geom.get('coordinates', [])
                     
                     # 构建 GeoJSON Feature
                     highlight_path_data = {
@@ -1126,6 +1125,7 @@ class LocationMapView(PermissionRequiredMixin, View):
                         'geometry': geometry_obj
                     }
                     # 计算路径中心用于自动缩放
+                    coords = path_geometry_coordinates(geom)
                     if coords:
                         lngs = [c[0] for c in coords]
                         lats = [c[1] for c in coords]
@@ -1157,11 +1157,9 @@ class LocationMapView(PermissionRequiredMixin, View):
                     for path in paths_with_geom:
                         geom = path.geometry
                         if isinstance(geom, list):
-                            coords = geom
-                            geometry_obj = {'type': 'LineString', 'coordinates': coords}
+                            geometry_obj = {'type': 'LineString', 'coordinates': geom}
                         else:
                             geometry_obj = geom
-                            coords = geom.get('coordinates', [])
                         
                         features.append({
                             'type': 'Feature',
@@ -1174,7 +1172,7 @@ class LocationMapView(PermissionRequiredMixin, View):
                         })
                         
                         # 收集所有坐标用于计算边界
-                        for c in coords:
+                        for c in path_geometry_coordinates(geom):
                             all_lngs.append(c[0])
                             all_lats.append(c[1])
                     
@@ -1215,6 +1213,10 @@ class LocationMapView(PermissionRequiredMixin, View):
                 pass
 
         if not path_id and not path_group_id and location_site_ids:
+            if fault_id and not is_picker and a_site_pk is not None:
+                z_site_ids = set(location_site_ids) - {a_site_pk}
+                highlight_path_data = self._get_fault_path_highlight(request, a_site_pk, z_site_ids)
+
             sites = Site.objects.filter(
                 id__in=location_site_ids,
                 latitude__isnull=False,
@@ -1323,6 +1325,36 @@ class LocationMapView(PermissionRequiredMixin, View):
             'path_group_name': path_group_name if path_group_name else '',
             **build_map_preference_context(request, map_mode),
         })
+
+    @staticmethod
+    def _get_fault_path_highlight(
+        request: HttpRequest, a_site_id: int, z_site_ids: set[int]
+    ) -> dict[str, Any] | None:
+        if not z_site_ids:
+            return None
+
+        paths = OtnPath.objects.restrict(request.user, 'view').filter(
+            Q(site_a_id=a_site_id, site_z_id__in=z_site_ids)
+            | Q(site_z_id=a_site_id, site_a_id__in=z_site_ids)
+        ).exclude(geometry__isnull=True).values_list('pk', 'geometry')
+
+        features = []
+        for path_id, geometry in paths:
+            if isinstance(geometry, list):
+                geometry = {'type': 'LineString', 'coordinates': geometry}
+            if (
+                not isinstance(geometry, dict)
+                or geometry.get('type') not in ('LineString', 'MultiLineString')
+                or not geometry.get('coordinates')
+            ):
+                continue
+            features.append({
+                'type': 'Feature',
+                'properties': {'id': path_id},
+                'geometry': geometry,
+            })
+
+        return {'type': 'FeatureCollection', 'features': features} if features else None
 
     def _parse_coordinates(self, q_param):
         """解析坐标参数 (格式: lat,lng)

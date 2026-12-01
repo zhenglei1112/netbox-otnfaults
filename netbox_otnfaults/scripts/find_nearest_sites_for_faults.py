@@ -370,7 +370,7 @@ class FindNearestSitesForFaults(Script):
                 
                 # 详细日志：显示故障位置
                 if verbose:
-                    self.log_info(f"故障 {fault.fault_number} 位置：纬度={fault_lat}, 经度={fault_lon}")
+                    self.log_info(f"故障 {fault.fault_number} 位置：纬度={fault_lat:.6f}, 经度={fault_lon:.6f}")
                 
                 # 查找最近的两个站点
                 nearest_site, second_nearest_site = self.find_nearest_sites(

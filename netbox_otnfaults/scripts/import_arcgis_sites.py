@@ -214,11 +214,11 @@ class ImportArcGISSites(Script):
                     if existing:
                         if existing.latitude is not None and existing.longitude is not None:
                             skip_has_coords.append(
-                                f"{existing.name} — 已有坐标 ({existing.longitude}, {existing.latitude})"
+                                f"{existing.name} — 已有坐标 ({existing.longitude:.6f}, {existing.latitude:.6f})"
                             )
                         else:
                             updated_count += 1
-                            detail_updated.append(f"{existing.name} — 将填入 ({longitude}, {latitude})")
+                            detail_updated.append(f"{existing.name} — 将填入 ({float(longitude):.6f}, {float(latitude):.6f})")
                     else:
                         nearby = _classify_nearby_duplicate(
                             name=o_name,
@@ -240,7 +240,7 @@ class ImportArcGISSites(Script):
                                 )
                         else:
                             created_count += 1
-                            detail_created.append(f"{o_name} (slug: {slug}, 坐标: {longitude}, {latitude})")
+                            detail_created.append(f"{o_name} (slug: {slug}, 坐标: {float(longitude):.6f}, {float(latitude):.6f})")
                             batch_site_coords.append((o_name, latitude, longitude))
                 else:
                     existing_by_name = Site.objects.filter(name=o_name).first()
@@ -278,20 +278,20 @@ class ImportArcGISSites(Script):
                     
                     if created:
                         created_count += 1
-                        detail_created.append(f"{site.name} (坐标: {longitude}, {latitude})")
+                        detail_created.append(f"{site.name} (坐标: {float(longitude):.6f}, {float(latitude):.6f})")
                         batch_site_coords.append((o_name, latitude, longitude))
                     else:
                         # 站点已存在：有坐标则跳过，无坐标则补全
                         if site.latitude is not None and site.longitude is not None:
                             skip_has_coords.append(
-                                f"{site.name} — 已有坐标 ({site.longitude}, {site.latitude})"
+                                f"{site.name} — 已有坐标 ({site.longitude:.6f}, {site.latitude:.6f})"
                             )
                         else:
                             site.latitude = latitude
                             site.longitude = longitude
                             site.save()
                             updated_count += 1
-                            detail_updated.append(f"{site.name} — 填入 ({longitude}, {latitude})")
+                            detail_updated.append(f"{site.name} — 填入 ({float(longitude):.6f}, {float(latitude):.6f})")
                         
             except Exception as e:
                 skip_error.append(f"{o_name} — {e}")

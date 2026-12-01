@@ -1,5 +1,7 @@
 from django.urls import reverse
 
+LOCATION_MODE_PLUGIN = 'location_mode.js?v=fault-path-highlight-3'
+
 MAP_MODE_DEFAULTS = {
     'basemap': 'network',
     'projection': 'globe',
@@ -53,7 +55,7 @@ MAP_MODES = {
     },
     'location': {
         'title': '位置地图',
-        'plugin_file': 'location_mode.js',
+        'plugin_file': LOCATION_MODE_PLUGIN,
         'projection': 'mercator',
         'controls': ['navigation', 'fullscreen', 'measures'],
         'layers': {},
@@ -65,7 +67,7 @@ MAP_MODES = {
     },
     'path': {
         'title': '路径地图',
-        'plugin_file': 'location_mode.js',
+        'plugin_file': LOCATION_MODE_PLUGIN,
         'projection': 'mercator',
         'controls': ['navigation', 'fullscreen', 'measures'],
         'layers': {},
@@ -77,7 +79,7 @@ MAP_MODES = {
     },
     'pathgroup': {
         'title': '路径组地图',
-        'plugin_file': 'location_mode.js',
+        'plugin_file': LOCATION_MODE_PLUGIN,
         'projection': 'mercator',
         'controls': ['navigation', 'fullscreen', 'measures'],
         'layers': {},

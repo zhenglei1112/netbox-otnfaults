@@ -95,12 +95,12 @@
         </tr>
         <tr>
           <th scope="row">割接位置经度</th>
-          <td>{{ object.cutover_longitude|default:"—" }}</td>
+          <td>{{ object.cutover_longitude|floatformat:"6u"|default:"—" }}</td>
         </tr>
         <tr>
           <th scope="row">割接位置纬度</th>
           <td class="position-relative">
-            {{ object.cutover_latitude|default:"—" }}
+            {{ object.cutover_latitude|floatformat:"6u"|default:"—" }}
             <div class="position-absolute top-50 end-0 me-2 translate-middle-y d-print-none">
               {% url 'plugins:netbox_otnfaults:location_map' as location_map_url %}
               <a href="{{ location_map_url }}?cutover={{ object.pk }}&{% if object.interruption_location_a %}a_site={{ object.interruption_location_a.pk }}&{% endif %}{% if object.interruption_location.all %}z_sites={% for site in object.interruption_location.all %}{{ site.pk }}{% if not forloop.last %},{% endif %}{% endfor %}&{% endif %}{% if object.cutover_latitude and object.cutover_longitude %}q={{ object.cutover_latitude|unlocalize }},{{ object.cutover_longitude|unlocalize }}{% endif %}"
