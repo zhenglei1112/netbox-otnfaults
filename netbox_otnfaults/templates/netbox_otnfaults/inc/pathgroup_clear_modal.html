@@ -1,0 +1,30 @@
+<div
+  class="modal fade pathgroup-clear-modal"
+  id="pathgroup-clear-{{ member_type }}-modal"
+  tabindex="-1"
+  aria-labelledby="pathgroup-clear-{{ member_type }}-title"
+  aria-describedby="pathgroup-clear-{{ member_type }}-description"
+  aria-hidden="true"
+>
+  <div class="modal-dialog modal-dialog-scrollable">
+    <form
+      class="modal-content"
+      method="post"
+      action="{% url 'plugins:netbox_otnfaults:otnpathgroup_clear_members' pk=object.pk %}"
+      hx-boost="false"
+    >
+      {% csrf_token %}
+      <input type="hidden" name="member_type" value="{{ member_type }}" />
+      <div class="modal-header">
+        <h5 class="modal-title" id="pathgroup-clear-{{ member_type }}-title">清除所有{{ member_label }}</h5>
+      </div>
+      <div class="modal-body" id="pathgroup-clear-{{ member_type }}-description">
+        <p class="mb-0">确定清除路径组「{{ object }}」中的所有{{ member_label }}吗？此操作不可撤销。</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="submit" class="btn btn-danger">清除</button>
+      </div>
+    </form>
+  </div>
+</div>

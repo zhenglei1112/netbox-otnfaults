@@ -2,6 +2,16 @@
 {% load plugins %}
 {% load render_table from django_tables2 %}
 
+{% block modals %}
+{{ block.super }}
+{% if perms.netbox_otnfaults.change_otnpathgroup %}
+  {% include 'netbox_otnfaults/inc/pathgroup_clear_modal.html' with member_type='paths' member_label='路径' %}
+{% endif %}
+{% if perms.netbox_otnfaults.add_otnpathgroupsite %}
+  {% include 'netbox_otnfaults/inc/pathgroup_clear_modal.html' with member_type='sites' member_label='站点' %}
+{% endif %}
+{% endblock %}
+
 {% block extra_controls %}
 {% if perms.netbox_otnfaults.change_otnpathgroup %}
 <a
@@ -19,6 +29,26 @@
 </a>
 {% endblock %} {% block content %}
 <style>
+  @supports (scrollbar-gutter: stable) and selector(html:has(.pathgroup-clear-modal)) {
+    html:has(.pathgroup-clear-modal) {
+      scrollbar-gutter: stable;
+    }
+
+    body.modal-open:has(.pathgroup-clear-modal),
+    .pathgroup-clear-modal {
+      /* The root gutter already reserves the scrollbar width. */
+      padding-right: 0 !important;
+    }
+
+    .pathgroup-clear-modal {
+      padding-left: 0 !important;
+    }
+
+    .pathgroup-clear-modal .modal-body {
+      scrollbar-gutter: stable;
+    }
+  }
+
   .attr-table th {
     width: 30%;
   }
@@ -70,19 +100,15 @@
         <span>包含路径</span>
         {% if perms.netbox_otnfaults.change_otnpathgroup %}
         <div class="card-actions">
-          <form
-            method="post"
-            action="{% url 'plugins:netbox_otnfaults:otnpathgroup_clear_members' pk=object.pk %}"
-            class="d-inline-block me-2"
-            hx-boost="false"
-            onsubmit="return confirm('确定要清除路径组中的所有路径吗？此操作不可撤销。')"
+          <button
+            type="button"
+            class="btn btn-ghost-danger btn-sm me-2"
+            data-bs-toggle="modal"
+            data-bs-target="#pathgroup-clear-paths-modal"
           >
-            {% csrf_token %}
-            <button type="submit" name="member_type" value="paths" class="btn btn-ghost-danger btn-sm">
-              <i class="mdi mdi-delete-sweep" aria-hidden="true"></i>
-              清除所有路径
-            </button>
-          </form>
+            <i class="mdi mdi-delete-sweep" aria-hidden="true"></i>
+            清除所有路径
+          </button>
           <a
             href="{% url 'plugins:netbox_otnfaults:otnpathgroup_edit' pk=object.pk %}"
             class="btn btn-ghost-primary btn-sm"
@@ -197,19 +223,15 @@
         <span>包含站点</span>
         {% if perms.netbox_otnfaults.add_otnpathgroupsite %}
         <div class="card-actions">
-          <form
-            method="post"
-            action="{% url 'plugins:netbox_otnfaults:otnpathgroup_clear_members' pk=object.pk %}"
-            class="d-inline-block me-2"
-            hx-boost="false"
-            onsubmit="return confirm('确定要清除路径组中的所有站点吗？此操作不可撤销。')"
+          <button
+            type="button"
+            class="btn btn-ghost-danger btn-sm me-2"
+            data-bs-toggle="modal"
+            data-bs-target="#pathgroup-clear-sites-modal"
           >
-            {% csrf_token %}
-            <button type="submit" name="member_type" value="sites" class="btn btn-ghost-danger btn-sm">
-              <i class="mdi mdi-delete-sweep" aria-hidden="true"></i>
-              清除所有站点
-            </button>
-          </form>
+            <i class="mdi mdi-delete-sweep" aria-hidden="true"></i>
+            清除所有站点
+          </button>
           <a
             href="{% url 'plugins:netbox_otnfaults:otnpathgroupsite_add' %}?path_group={{ object.pk }}"
             class="btn btn-ghost-primary btn-sm"
