@@ -3,6 +3,9 @@
     <h5 class="card-header d-flex justify-content-between align-items-center gap-2">
         <span class="d-inline-flex flex-wrap align-items-center gap-2">
             关联故障
+            {% if invalid_payment %}
+                <span class="badge text-bg-warning">付款单筛选无效</span>
+            {% endif %}
             {% if fault_start_date or fault_end_date %}
                 <span class="badge text-bg-info">
                     故障发生日期：{{ fault_start_date|date:"Y-m-d"|default:"不限" }} 至 {{ fault_end_date|date:"Y-m-d"|default:"不限" }}
@@ -15,7 +18,7 @@
                 <span class="badge text-bg-info">匹配付款标签</span>
             {% endif %}
         </span>
-        {% if fault_start_date or fault_end_date or fault_tag_ids %}
+        {% if fault_start_date or fault_end_date or fault_tag_ids or filter_by_line_manager or invalid_payment %}
             <button type="button"
                     hx-get="{{ contract_faults_url }}"
                     hx-target="#contract_otn_faults"

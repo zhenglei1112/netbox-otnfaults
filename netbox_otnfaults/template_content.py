@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING
+
 from core.choices import ObjectChangeActionChoices
 from core.models import ObjectChange
 from django.apps import apps
@@ -10,7 +12,9 @@ from netbox.plugins import PluginTemplateExtension
 
 from .models import OtnPath, OtnFault, CutoverTask
 from .tables import OtnFaultTable, ContractOtnFaultTable
-from django_tables2.config import RequestConfig
+
+if TYPE_CHECKING:
+    from netbox_contract.models import Invoice
 
 class SiteOtnPaths(PluginTemplateExtension):
     """
@@ -72,7 +76,29 @@ class SiteCutoverTasks(PluginTemplateExtension):
         })
 
 
-def build_contract_fault_context(request: HttpRequest, contract_id: int) -> dict[str, object]:
+def _get_contract_payment(request: HttpRequest, contract_id: int) -> 'Invoice':
+    payment_id = request.GET['payment'].lstrip('0')
+    # Invoice uses a positive BigAutoField primary key.
+    if not payment_id.isascii() or not payment_id.isdigit() or len(payment_id) > 19:
+        raise Http404
+    payment_pk = int(payment_id)
+    if payment_pk > 2**63 - 1 or not apps.is_installed('netbox_contract'):
+        raise Http404
+
+    invoice_model = apps.get_model('netbox_contract', 'Invoice')
+    return get_object_or_404(
+        invoice_model.objects.restrict(request.user, 'view').filter(
+            contracts=contract_id,
+            period_start__isnull=False,
+            period_end__isnull=False,
+        ).exclude(template=True),
+        pk=payment_pk,
+    )
+
+
+def build_contract_fault_context(
+    request: HttpRequest, contract_id: int, *, strict_payment: bool = True,
+) -> dict[str, object]:
     """Build the related-fault table context for a contract."""
     faults_qs = (
         OtnFault.objects.restrict(request.user, 'view')
@@ -80,22 +106,22 @@ def build_contract_fault_context(request: HttpRequest, contract_id: int) -> dict
         .select_related('duty_officer', 'interruption_location_a')
         .prefetch_related('interruption_location', 'tags')
     )
-    filter_by_line_manager = 'payment' in request.GET
-    line_manager_name = ''
-    if filter_by_line_manager:
-        payment_id = request.GET['payment']
-        if not payment_id.isdecimal() or not apps.is_installed('netbox_contract'):
-            raise Http404
+    payment = None
+    invalid_payment = False
+    if 'payment' in request.GET:
+        try:
+            payment = _get_contract_payment(request, contract_id)
+        except Http404:
+            if strict_payment:
+                raise
+            invalid_payment = True
+            faults_qs = faults_qs.none()
 
-        invoice_model = apps.get_model('netbox_contract', 'Invoice')
-        payment = get_object_or_404(
-            invoice_model.objects.restrict(request.user, 'view').filter(
-                contracts=contract_id,
-                period_start__isnull=False,
-                period_end__isnull=False,
-            ).exclude(template=True),
-            pk=payment_id,
-        )
+    fault_start_date = None
+    fault_end_date = None
+    fault_tag_ids: list[int] = []
+    line_manager_name = ''
+    if payment is not None:
         fault_start_date = payment.period_start
         fault_end_date = payment.period_end
         fault_tag_ids = list(payment.tags.values_list('pk', flat=True))
@@ -113,7 +139,7 @@ def build_contract_fault_context(request: HttpRequest, contract_id: int) -> dict
         else:
             faults_qs = faults_qs.filter(line_manager_id=creator.pk)
             line_manager_name = creator.get_full_name() or creator.get_username()
-    else:
+    elif not invalid_payment:
         fault_start_date = parse_date(
             request.GET.get('fault_occurrence_time_after', '')
         )
@@ -144,7 +170,8 @@ def build_contract_fault_context(request: HttpRequest, contract_id: int) -> dict
         'fault_start_date': fault_start_date,
         'fault_end_date': fault_end_date,
         'fault_tag_ids': fault_tag_ids,
-        'filter_by_line_manager': filter_by_line_manager,
+        'filter_by_line_manager': payment is not None,
+        'invalid_payment': invalid_payment,
         'line_manager_name': line_manager_name,
         'contract_id': contract_id,
     }
@@ -157,7 +184,7 @@ class ContractOtnFaults(PluginTemplateExtension):
     def right_page(self) -> str:
         obj = self.context['object']
         request = self.context['request']
-        context = build_contract_fault_context(request, obj.pk)
+        context = build_contract_fault_context(request, obj.pk, strict_payment=False)
         return self.render(
             'netbox_otnfaults/inc/contract_otn_faults.html',
             extra_context=context,
