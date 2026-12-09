@@ -1,8 +1,14 @@
-from netbox.plugins import PluginTemplateExtension
-from .models import OtnPath, OtnFault, CutoverTask
-from django.http import HttpRequest
-from django.utils.dateparse import parse_date
+from core.choices import ObjectChangeActionChoices
+from core.models import ObjectChange
+from django.apps import apps
+from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
+from django.http import Http404, HttpRequest
+from django.shortcuts import get_object_or_404
+from django.utils.dateparse import parse_date
+from netbox.plugins import PluginTemplateExtension
+
+from .models import OtnPath, OtnFault, CutoverTask
 from .tables import OtnFaultTable, ContractOtnFaultTable
 from django_tables2.config import RequestConfig
 
@@ -74,17 +80,51 @@ def build_contract_fault_context(request: HttpRequest, contract_id: int) -> dict
         .select_related('duty_officer', 'interruption_location_a')
         .prefetch_related('interruption_location', 'tags')
     )
-    fault_start_date = parse_date(
-        request.GET.get('fault_occurrence_time_after', '')
-    )
-    fault_end_date = parse_date(
-        request.GET.get('fault_occurrence_time_before', '')
-    )
-    fault_tag_ids = [
-        int(tag_id)
-        for tag_id in request.GET.getlist('fault_tag')
-        if tag_id.isdigit()
-    ]
+    filter_by_line_manager = 'payment' in request.GET
+    line_manager_name = ''
+    if filter_by_line_manager:
+        payment_id = request.GET['payment']
+        if not payment_id.isdecimal() or not apps.is_installed('netbox_contract'):
+            raise Http404
+
+        invoice_model = apps.get_model('netbox_contract', 'Invoice')
+        payment = get_object_or_404(
+            invoice_model.objects.restrict(request.user, 'view').filter(
+                contracts=contract_id,
+                period_start__isnull=False,
+                period_end__isnull=False,
+            ).exclude(template=True),
+            pk=payment_id,
+        )
+        fault_start_date = payment.period_start
+        fault_end_date = payment.period_end
+        fault_tag_ids = list(payment.tags.values_list('pk', flat=True))
+
+        creation = ObjectChange.objects.filter(
+            changed_object_type=ContentType.objects.get_for_model(payment),
+            changed_object_id=payment.pk,
+            action=ObjectChangeActionChoices.ACTION_CREATE,
+        ).select_related('user').only(
+            'user', 'user__first_name', 'user__last_name', 'user__username',
+        ).order_by('time', 'pk').first()
+        creator = creation.user if creation else None
+        if creator is None:
+            faults_qs = faults_qs.none()
+        else:
+            faults_qs = faults_qs.filter(line_manager_id=creator.pk)
+            line_manager_name = creator.get_full_name() or creator.get_username()
+    else:
+        fault_start_date = parse_date(
+            request.GET.get('fault_occurrence_time_after', '')
+        )
+        fault_end_date = parse_date(
+            request.GET.get('fault_occurrence_time_before', '')
+        )
+        fault_tag_ids = [
+            int(tag_id)
+            for tag_id in request.GET.getlist('fault_tag')
+            if tag_id.isdigit()
+        ]
     if fault_start_date:
         faults_qs = faults_qs.filter(
             fault_occurrence_time__date__gte=fault_start_date
@@ -104,6 +144,8 @@ def build_contract_fault_context(request: HttpRequest, contract_id: int) -> dict
         'fault_start_date': fault_start_date,
         'fault_end_date': fault_end_date,
         'fault_tag_ids': fault_tag_ids,
+        'filter_by_line_manager': filter_by_line_manager,
+        'line_manager_name': line_manager_name,
         'contract_id': contract_id,
     }
 

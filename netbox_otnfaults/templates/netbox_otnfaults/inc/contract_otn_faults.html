@@ -1,15 +1,18 @@
 {% url 'plugins:netbox_otnfaults:contract_faults_fragment' contract_id=contract_id as contract_faults_url %}
 <div class="card mb-4" id="contract_otn_faults">
-    <h5 class="card-header d-flex justify-content-between align-items-center">
-        <span>
+    <h5 class="card-header d-flex justify-content-between align-items-center gap-2">
+        <span class="d-inline-flex flex-wrap align-items-center gap-2">
             关联故障
             {% if fault_start_date or fault_end_date %}
-                <span class="badge text-bg-info ms-2">
+                <span class="badge text-bg-info">
                     故障发生日期：{{ fault_start_date|date:"Y-m-d"|default:"不限" }} 至 {{ fault_end_date|date:"Y-m-d"|default:"不限" }}
                 </span>
             {% endif %}
+            {% if filter_by_line_manager %}
+                <span class="badge text-bg-info text-wrap">线路主管：{{ line_manager_name|default:"无法确认" }}</span>
+            {% endif %}
             {% if fault_tag_ids %}
-                <span class="badge text-bg-info ms-2">匹配付款标签</span>
+                <span class="badge text-bg-info">匹配付款标签</span>
             {% endif %}
         </span>
         {% if fault_start_date or fault_end_date or fault_tag_ids %}
@@ -20,7 +23,7 @@
                     hx-push-url="false"
                     hx-indicator="this"
                     hx-disabled-elt="this"
-                    class="btn btn-sm btn-outline-secondary"
+                    class="btn btn-sm btn-outline-secondary flex-shrink-0"
                     title="清除故障筛选">
                 <i class="mdi mdi-filter-remove-outline" aria-hidden="true"></i>
                 清除筛选
