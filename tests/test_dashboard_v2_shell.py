@@ -119,8 +119,6 @@ class DashboardV2ShellTestCase(unittest.TestCase):
         template = TEMPLATE_PATH.read_text(encoding="utf-8")
         self.assertIn("netbox_otnfaults/css/dashboard_v2.css", template)
         self.assertIn("netbox_otnfaults/js/dashboard_v2/app.js", template)
-        self.assertIn("?v=20260914-weather-v1", template)
-        self.assertIn("app.js' %}?v=20260914-weather-v1", template)
         self.assertNotIn("netbox_otnfaults/css/dashboard.css", template)
         self.assertNotIn("js/dashboard/dashboard_app.js", template)
         self.assertNotIn("dashboard_data", template)
@@ -176,6 +174,12 @@ class DashboardV2ShellTestCase(unittest.TestCase):
         )
         self.assertNotIn('"debugEnabled"', view)
         self.assertNotIn('"refreshInterval"', view)
+
+    def test_weather_module_cache_version_is_referenced_by_dashboard(self) -> None:
+        template = TEMPLATE_PATH.read_text(encoding="utf-8")
+        app = APP_JS_PATH.read_text(encoding="utf-8")
+        self.assertIn("app.js' %}?v=20261209-snow-robustness", template)
+        self.assertIn("./weather_layers.js?v=20261209-snow-robustness", app)
 
     def test_template_keeps_title_and_exposes_full_map_shell(self) -> None:
         template = TEMPLATE_PATH.read_text(encoding="utf-8")

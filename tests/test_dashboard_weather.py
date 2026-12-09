@@ -29,14 +29,55 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(geometry.weather_risks(forecast(20, NOW - timedelta(seconds=1)), NOW), [])
         self.assertEqual(geometry.weather_risks(forecast(), NOW, {'rain': 11, 'wind': 11, 'heat': 36}), [])
 
-    def test_missing_fields_and_six_hour_rain_are_not_hourly_rain(self) -> None:
+    def test_missing_hourly_fields_do_not_use_six_hour_summary_or_rain(self) -> None:
         data = forecast()
         values = data['properties']['timeseries'][0]['data']
         values.pop('next_1_hours')
-        values['next_6_hours'] = {'details': {'precipitation_amount': 60}}
+        values['next_6_hours'] = {'details': {'precipitation_amount': 60}, 'summary': {'symbol_code': 'heavysnow'}}
         values['instant']['details'] = {'air_temperature': 0}
         self.assertEqual([r['kind'] for r in geometry.weather_risks(data, NOW)], ['cold'])
         self.assertEqual(geometry.weather_risks({}, NOW), [])
+
+    def test_null_hourly_fields_keep_available_risks(self) -> None:
+        for hourly, expected in (
+            (None, ['wind', 'heat']),
+            ({'details': None, 'summary': {'symbol_code': 'lightsnow'}}, ['wind', 'heat', 'snow']),
+            ({'details': {'precipitation_amount': 10}, 'summary': None}, ['rain', 'wind', 'heat']),
+        ):
+            with self.subTest(hourly=hourly):
+                data = forecast()
+                data['properties']['timeseries'][0]['data']['next_1_hours'] = hourly
+                self.assertEqual([risk['kind'] for risk in geometry.weather_risks(data, NOW)], expected)
+
+    def test_snow_uses_hourly_symbol_and_preserves_rain_in_other_hours(self) -> None:
+        # Locationforecast 2.0 retains the extra "s" in this symbol code for compatibility.
+        for symbol, label in [('lightsnow', '降雪'), ('heavysnow', '降雪'),
+                              ('lightssnowshowersandthunder_night', '降雪'), ('sleetshowers_day', '雨夹雪')]:
+            with self.subTest(symbol=symbol):
+                data = forecast()
+                steps = data['properties']['timeseries']
+                hourly = steps[0]['data']['next_1_hours']
+                hourly['summary'] = {'symbol_code': symbol}
+                risks = geometry.weather_risks(data, NOW)
+                self.assertNotIn('rain', [r['kind'] for r in risks])
+                self.assertIn({'kind': 'snow', 'value': label, 'time': NOW.isoformat()}, risks)
+                hourly.pop('details')
+                steps.extend(forecast(15, NOW + timedelta(hours=1))['properties']['timeseries'])
+                self.assertEqual([r['kind'] for r in geometry.weather_risks(data, NOW)],
+                                 ['rain', 'wind', 'heat', 'snow'])
+
+    def test_snow_preserves_earliest_hour_and_type_even_when_forecasts_are_out_of_order(self) -> None:
+        first = NOW + timedelta(hours=1)
+        data = forecast(when=first)
+        steps = data['properties']['timeseries']
+        steps.extend(forecast(when=first + timedelta(hours=1))['properties']['timeseries'])
+        for step, symbol in zip(steps, ('sleet', 'heavysnow')):
+            step['data']['next_1_hours']['summary'] = {'symbol_code': symbol}
+        for series in (steps, list(reversed(steps))):
+            with self.subTest(order=[step['time'] for step in series]):
+                data['properties']['timeseries'] = series
+                snow = [risk for risk in geometry.weather_risks(data, NOW) if risk['kind'] == 'snow']
+                self.assertEqual(snow, [{'kind': 'snow', 'value': '雨夹雪', 'time': first.isoformat()}])
 
     def test_sampling_invalid_and_dedup(self) -> None:
         self.assertEqual(geometry.sample_key(30.001, 114.001), geometry.sample_key(30.002, 114.002))

@@ -4,6 +4,7 @@ export const RISK_STYLES = {
   wind: { label: '大风风险', unit: 'm/s', color: '#63e6c1' },
   heat: { label: '高温风险', unit: '℃', color: '#ff9659' },
   cold: { label: '低温风险', unit: '℃', color: '#bcadff' },
+  snow: { label: '降雪预报', unit: '', color: '#d9f6ff' },
 };
 const INTENSITIES = {
   'Tropical Depression': ['热带低压', '#80c9ff'], 'Tropical Storm': ['热带风暴', '#54d69a'],
@@ -20,6 +21,7 @@ export function weatherDetails(properties) {
     if (typeof risks === 'string') { try { risks = JSON.parse(risks); } catch { risks = []; } }
     return [properties.name, ...(properties.sampling === 'province' ? [`${properties.province}省级代表点预测（非本站点精确预报）`, `采样坐标（纬度,经度）：${properties.sample_coordinates}`] : []), '未来24小时模型预测风险（非官方预警）', ...(risks || []).map((risk) => {
       const style = RISK_STYLES[risk.kind];
+      if (risk.kind === 'snow') return `预报${risk.value || '降雪'} · ${dateText(risk.time)}`;
       return `${style?.label || risk.kind}：${risk.value} ${style?.unit || ''} · ${dateText(risk.time)}`;
     }), `模型更新：${dateText(properties.updated_at)}`, '来源：MET Norway'].join('\n');
   }
@@ -41,6 +43,12 @@ function sprite(kinds) {
     ctx.beginPath();
     if (kind === 'rain') {
       ctx.moveTo(0, -12); ctx.bezierCurveTo(-18, 5, -5, 16, 3, 10); ctx.bezierCurveTo(12, 5, 5, -4, 0, -12);
+    } else if (kind === 'snow') {
+      for (let arm = 0; arm < 6; arm++) {
+        ctx.moveTo(0, 0); ctx.lineTo(0, -13);
+        ctx.moveTo(-4, -10); ctx.lineTo(0, -6); ctx.lineTo(4, -10);
+        ctx.rotate(Math.PI / 3);
+      }
     } else if (kind === 'wind') {
       ctx.moveTo(-12, -5); ctx.lineTo(5, -5); ctx.bezierCurveTo(14, -5, 12, -15, 5, -10);
       ctx.moveTo(-12, 2); ctx.lineTo(11, 2); ctx.moveTo(-8, 8); ctx.lineTo(1, 8); ctx.bezierCurveTo(10, 8, 8, 16, 3, 13);
@@ -63,9 +71,10 @@ function sprite(kinds) {
 export function createMockWeather(now = new Date()) {
   const stamp = now.toISOString();
   const point = (coordinates, properties) => ({ type: 'Feature', geometry: { type: 'Point', coordinates }, properties });
-  const weather = [[116.4, 39.9, 'rain'], [121.47, 31.23, 'wind'], [113.26, 23.13, 'heat'], [126.63, 45.75, 'cold'], [114.3, 30.6, 'rain-wind']]
+  const weather = [[116.4, 39.9, 'rain'], [121.47, 31.23, 'wind'], [113.26, 23.13, 'heat'],
+    [126.63, 45.75, 'cold-snow'], [114.3, 30.6, 'rain-wind'], [108.94, 34.34, 'snow']]
     .map(([lng, lat, icon], index) => point([lng, lat], { source: 'MET Norway', name: `模拟风险站点${index + 1}`, site_id: `mock-${index}`,
-      icon, updated_at: stamp, risks: icon.split('-').map((kind) => ({ kind, value: { rain: 18, wind: 15, heat: 38, cold: -5 }[kind], time: stamp })) }));
+      icon, updated_at: stamp, risks: icon.split('-').map((kind) => ({ kind, value: { rain: 18, wind: 15, heat: 38, cold: -5, snow: '降雪' }[kind], time: stamp })) }));
   const common = { source: 'HKO', name: '模拟台风（非真实）', cyclone_id: 'mock', issued: stamp, intensity: 'Typhoon', wind: '130km/h' };
   const typhoon = [point([125, 20], { ...common, kind: 'center', time: stamp }),
     point([123, 22], { ...common, kind: 'forecast', time: new Date(+now + 86400000).toISOString() })];
@@ -152,7 +161,7 @@ export function initializeWeatherLayers(map, { url, onStatus = () => {} } = {}) 
   function install() {
     if (disposed || map.getSource(WX)) return;
     const riskKinds = Object.keys(RISK_STYLES);
-    for (let mask = 1; mask < 16; mask++) {
+    for (let mask = 1; mask < 2 ** riskKinds.length; mask++) {
       const kinds = riskKinds.filter((_, i) => mask & (1 << i));
       const id = `wx-${kinds.join('-')}`; map.addImage(id, sprite(kinds), { pixelRatio: 2 }); images.push(id);
     }
@@ -162,7 +171,7 @@ export function initializeWeatherLayers(map, { url, onStatus = () => {} } = {}) 
     map.addSource(TC, { type: 'geojson', data: EMPTY(), attribution: 'Typhoon: <a href="https://data.gov.hk/en-data/dataset/hk-hko-rss-tc-track-info" target="_blank" rel="noopener">Hong Kong Observatory / DATA.GOV.HK</a>' });
     const point = ['==', '$type', 'Point'];
     map.addLayer({ id: 'weather-glow', type: 'circle', source: WX, paint: { 'circle-color': '#79cfff', 'circle-radius': 18, 'circle-blur': .8, 'circle-opacity': .25 } });
-    map.addLayer({ id: 'weather-icons', type: 'symbol', source: WX, layout: { 'icon-image': ['concat', 'wx-', ['get', 'icon']], 'icon-offset': [16, -14], 'icon-allow-overlap': false } });
+    map.addLayer({ id: 'weather-icons', type: 'symbol', source: WX, layout: { 'icon-image': ['concat', 'wx-', ['get', 'icon']], 'icon-offset': [16, -14], 'icon-allow-overlap': Boolean(mock) } });
     for (const kind of ['past', 'forecast']) map.addLayer({ id: `typhoon-${kind}`, type: 'line', source: TC,
       filter: ['all', ['==', '$type', 'LineString'], ['==', 'kind', kind]], paint: { 'line-color': '#75d8f5', 'line-width': 2, ...(kind === 'forecast' ? { 'line-dasharray': [3, 3], 'line-opacity': .8 } : {}) } });
     map.addLayer({ id: 'typhoon-points', type: 'circle', source: TC, filter: point, paint: {
@@ -228,7 +237,11 @@ export function initializeWeatherLayers(map, { url, onStatus = () => {} } = {}) 
     if (map.getLayer('typhoon-center')) { rotation = (rotation + 2) % 360; map.setLayoutProperty('typhoon-center', 'icon-rotate', rotation); }
   }, 150);
   return {
-    setSimulation(enabled) { mock = enabled ? createMockWeather() : null; closePopup(); apply(); },
+    setSimulation(enabled) {
+      mock = enabled ? createMockWeather() : null;
+      if (map.getLayer('weather-icons')) map.setLayoutProperty('weather-icons', 'icon-allow-overlap', Boolean(mock));
+      closePopup(); apply();
+    },
     destroy() {
       disposed = true; request?.abort(); clearInterval(interval); clearInterval(animation); closePopup(); cleanup.reverse().forEach((fn) => fn());
       LAYERS.slice().reverse().forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });

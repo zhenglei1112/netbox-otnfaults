@@ -12,11 +12,12 @@ test('indicator CSS scopes event dots and lets weather state colors override the
   assert.match(css, /\[data-weather-state="error"\]::after\s*\{ background: #ff5964;/);
 });
 
-test('weather simulation covers four hazards and separate track geometries', () => {
+test('weather simulation covers five hazards and separate track geometries', () => {
   const data = createMockWeather(new Date('2026-09-14T00:00:00Z'));
-  assert.equal(data.weather.features.length, 5);
+  assert.equal(data.weather.features.length, 6);
   assert.equal(data.weather.features[4].properties.risks.length, 2);
-  assert.deepEqual(new Set(data.weather.features.flatMap((f) => f.properties.risks.map((r) => r.kind))), new Set(['rain', 'wind', 'heat', 'cold']));
+  assert.deepEqual(new Set(data.weather.features.flatMap((f) => f.properties.risks.map((r) => r.kind))), new Set(['rain', 'wind', 'heat', 'cold', 'snow']));
+  assert.match(weatherDetails(data.weather.features[3].properties), /预报降雪/);
   assert.equal(data.typhoon.features.filter((f) => f.geometry.type === 'LineString').length, 2);
   assert.ok(!JSON.stringify(data).includes('radius'));
   assert.match(weatherDetails(data.weather.features[0].properties), /非官方预警/);
@@ -29,6 +30,11 @@ test('cached geometry is removed after expiry even if the server is unreachable'
   assert.equal(unexpiredWeather(data, +now).weather, data.weather);
   assert.equal(unexpiredWeather(data, +now + 25 * 3600000).weather.features.length, 0);
   assert.equal(unexpiredWeather(data, +now + 25 * 3600000).typhoon.features.length, 0);
+});
+
+test('snow details fall back to the snow label when the forecast value is missing', () => {
+  const details = weatherDetails({ source: 'MET Norway', name: '测试站点', risks: [{ kind: 'snow' }] });
+  assert.match(details, /预报降雪/);
 });
 
 test('layers persist switches, reuse unchanged geometry, isolate simulation and clean up', async () => {
@@ -67,6 +73,7 @@ test('layers persist switches, reuse unchanged geometry, isolate simulation and 
     globalThis.fetch = async () => ({ ok: true, json: async () => data });
     const control = initializeWeatherLayers(map, { url: '/weather', onStatus: (value) => messages.push(value) });
     assert.equal(sources.get('v2-weather').cluster, false);
+    assert.ok(images.has('wx-snow') && images.has('wx-cold-snow'));
     assert.notEqual(sources.get('v2-typhoon').cluster, true);
     assert.equal(layers.has('weather-clusters'), false);
     const state = (kind) => buttons.get(`dashboard-v2-${kind}-toggle`).attributes['data-weather-state'];
@@ -89,10 +96,14 @@ test('layers persist switches, reuse unchanged geometry, isolate simulation and 
     for (const fn of [...timers]) await fn();
     assert.equal(state('typhoon'), 'error');
     control.setSimulation(true);
+    assert.equal(layers.get('weather-icons').layout['icon-allow-overlap'], true);
+    const snow = sources.get('v2-weather').data.features.find((feature) => feature.properties.icon === 'snow');
+    assert.match(weatherDetails(snow.properties), /预报降雪/);
     assert.equal(state('weather'), 'ready');
     assert.equal(state('typhoon'), 'ready');
     assert.notEqual(sources.get('v2-weather').data, data.weather);
     control.setSimulation(false);
+    assert.equal(layers.get('weather-icons').layout['icon-allow-overlap'], false);
     assert.equal(state('typhoon'), 'error');
     data.sources.weather.state = 'ready';
     globalThis.fetch = async () => ({ ok: true, json: async () => data });

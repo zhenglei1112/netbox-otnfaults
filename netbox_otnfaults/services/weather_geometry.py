@@ -44,6 +44,7 @@ def weather_risks(data: dict[str, Any], now: datetime,
         if key in limits and value is not None:
             limits[key] = value
     peaks: dict[str, dict[str, Any]] = {}
+    first_snow_time: datetime | None = None
     end = now + timedelta(hours=24)
     for step in data.get('properties', {}).get('timeseries', []):
         when = timestamp(step.get('time'))
@@ -52,7 +53,15 @@ def weather_risks(data: dict[str, Any], now: datetime,
         values = step.get('data', {})
         instant = values.get('instant', {}).get('details', {})
         # Never treat a six-hour accumulation as one-hour precipitation.
-        rain = values.get('next_1_hours', {}).get('details', {}).get('precipitation_amount')
+        hourly = values.get('next_1_hours') or {}
+        rain = (hourly.get('details') or {}).get('precipitation_amount')
+        symbol = (hourly.get('summary') or {}).get('symbol_code')
+        if isinstance(symbol, str) and ('snow' in symbol or 'sleet' in symbol):
+            rain = None
+            if first_snow_time is None or when < first_snow_time:
+                first_snow_time = when
+                peaks['snow'] = {'kind': 'snow', 'value': '雨夹雪' if 'sleet' in symbol else '降雪',
+                                 'time': when.isoformat()}
         fields = {'rain': rain, 'wind': instant.get('wind_speed'),
                   'heat': instant.get('air_temperature'), 'cold': instant.get('air_temperature')}
         for kind, raw in fields.items():
@@ -64,7 +73,7 @@ def weather_risks(data: dict[str, Any], now: datetime,
             stronger = previous is None or (value < previous['value'] if kind == 'cold' else value > previous['value'])
             if meets and stronger:
                 peaks[kind] = {'kind': kind, 'value': value, 'time': when.isoformat()}
-    return [peaks[kind] for kind in DEFAULT_THRESHOLDS if kind in peaks]
+    return [peaks[kind] for kind in (*DEFAULT_THRESHOLDS, 'snow') if kind in peaks]
 
 
 def safe_hko_url(url: str) -> bool:
