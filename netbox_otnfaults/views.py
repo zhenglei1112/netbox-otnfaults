@@ -1438,7 +1438,7 @@ class RouteEditorView(PermissionRequiredMixin, View):
     """OTN线路设计器视图"""
     permission_required = 'netbox_otnfaults.view_otnpath'
 
-    def get(self, request):
+    def get(self, request: HttpRequest) -> HttpResponse:
         plugin_settings = get_plugin_settings()
         mode_config = get_mode_config('route_editor')
         
@@ -1461,6 +1461,7 @@ class RouteEditorView(PermissionRequiredMixin, View):
             
             # 数据 API
             'map_data_url': reverse('plugins:netbox_otnfaults:otnfault_map_data') + '?mode=route_editor',
+            'route_snapper_url': reverse('plugins-api:netbox_otnfaults-api:route-snapper-calculate'),
             **build_map_preference_context(request, 'route_editor'),
         })
 

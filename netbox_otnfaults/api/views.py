@@ -8,8 +8,6 @@ from django.core.cache import cache
 from django.conf import settings
 from django.urls import reverse
 from django.shortcuts import get_object_or_404
-from django.views.decorators.csrf import csrf_exempt
-from django.utils.decorators import method_decorator
 from django.db.models import Count, Q
 from datetime import timedelta
 import json
@@ -360,101 +358,37 @@ class HeatmapDataView(APIView):
             )
 
 
-@method_decorator(csrf_exempt, name='dispatch')
 class RouteSnapperView(APIView):
-    """路径吸附计算 API"""
-    # 内部工具，禁用权限和 CSRF 检查
-    permission_classes = []
-    authentication_classes = []
-    
-    def post(self, request):
-        """
-        计算沿高速公路的路径
-        
-        Request Body:
-            {
-                "waypoints": [
-                    {"lng": 121.47, "lat": 31.23},
-                    {"lng": 120.62, "lat": 31.30}
-                ]
-            }
-            
-        Response:
-            {
-                "success": true,
-                "route": {
-                    "geometry": {"type": "LineString", "coordinates": [...]},
-                    "length_meters": 85230.5
-                }
-            }
-        """
+    """根据已有光缆路径计算沿线路由。"""
+
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [SessionAuthentication]
+
+    def post(self, request: Request) -> Response:
+        from ..services.otn_path_graph import get_otn_path_graph_service
+
+        if not request.user.has_perm('netbox_otnfaults.view_otnpath'):
+            return Response({'success': False, 'error': '没有查看光缆路径的权限'}, status=403)
+
+        waypoints = request.data.get('waypoints') if isinstance(request.data, dict) else None
+        if not isinstance(waypoints, list) or len(waypoints) < 2:
+            return Response({'success': False, 'error': '至少需要两个途经点'}, status=400)
+
+        normalized = []
+        for i, waypoint in enumerate(waypoints, start=1):
+            try:
+                lng, lat = float(waypoint['lng']), float(waypoint['lat'])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                return Response({'success': False, 'error': f'第 {i} 个途经点的经纬度无效'}, status=400)
+            if not (-180 <= lng <= 180 and -90 <= lat <= 90):
+                return Response({'success': False, 'error': f'第 {i} 个途经点超出经纬度范围'}, status=400)
+            normalized.append({'lng': lng, 'lat': lat})
+
         try:
-            from ..services.otn_path_graph import get_otn_path_graph_service
-            
-            # 解析请求
-            waypoints = request.data.get('waypoints', [])
-            
-            if not waypoints or len(waypoints) < 2:
-                return Response({
-                    'success': False,
-                    'error': '至少需要两个途经点'
-                }, status=400)
-            
-            # 验证途经点格式
-            for i, wp in enumerate(waypoints):
-                if 'lng' not in wp or 'lat' not in wp:
-                    return Response({
-                        'success': False,
-                        'error': f'途经点 {i} 缺少 lng 或 lat 字段'
-                    }, status=400)
-            
-            # 获取服务并计算路径
-            service = get_otn_path_graph_service()
-            
-            if not service.is_available():
-                logger.warning('OTN 路径图服务不可用，返回直线路径')
-                # 降级为直线连接
-                return Response({
-                    'success': True,
-                    'route': {
-                        'geometry': {
-                            'type': 'LineString',
-                            'coordinates': [[wp['lng'], wp['lat']] for wp in waypoints]
-                        },
-                        'length_meters': self._calculate_straight_distance(waypoints)
-                    },
-                    'fallback': True,
-                    'message': 'OTN 路径图服务不可用，使用直线连接'
-                })
-            
-            result = service.calculate_route(waypoints)
-            return Response(result)
-            
-        except Exception as e:
-            logger.error(f'路径计算异常: {e}', exc_info=True)
-            return Response({
-                'success': False,
-                'error': f'服务器错误: {str(e)}'
-            }, status=500)
-    
-    def _calculate_straight_distance(self, waypoints):
-        """计算直线距离（降级方案）"""
-        import math
-        
-        total = 0
-        R = 6371000
-        
-        for i in range(len(waypoints) - 1):
-            lat1 = math.radians(waypoints[i]['lat'])
-            lat2 = math.radians(waypoints[i+1]['lat'])
-            dlat = math.radians(waypoints[i+1]['lat'] - waypoints[i]['lat'])
-            dlng = math.radians(waypoints[i+1]['lng'] - waypoints[i]['lng'])
-            
-            a = math.sin(dlat/2)**2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlng/2)**2
-            c = 2 * math.atan2(math.sqrt(a), math.sqrt(1-a))
-            total += R * c
-        
-        return total
+            return Response(get_otn_path_graph_service(request.user).calculate_route(normalized))
+        except Exception:
+            logger.exception('OTN 路径计算失败')
+            return Response({'success': False, 'error': '沿线路由计算失败'}, status=500)
 
 
 from rest_framework.decorators import api_view, permission_classes, authentication_classes

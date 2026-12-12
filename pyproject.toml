@@ -19,6 +19,7 @@ dependencies = [
     'Django>=4.2',
     'requests>=2.31',
     'defusedxml>=0.7.1',
+    'networkx>=3.2',
 ]
 
 classifiers = [

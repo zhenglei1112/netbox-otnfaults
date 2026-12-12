@@ -1,286 +1,160 @@
-"""
-OTN 路径图服务
-从 OtnPath 模型加载光缆路径数据，构建 NetworkX 图用于路径计算
-"""
-import json
+"""Build a routing graph from the geometries of existing optical paths."""
+
+from __future__ import annotations
+
+import logging
 import math
-from functools import lru_cache
+from itertools import pairwise
+from typing import TYPE_CHECKING, Any, TypedDict
+
+if TYPE_CHECKING:
+    from django.db.models import QuerySet
 
 try:
     import networkx as nx
-    HAS_NETWORKX = True
 except ImportError:
-    HAS_NETWORKX = False
     nx = None
+
+logger = logging.getLogger(__name__)
+Coordinate = tuple[float, float]
+
+
+class Waypoint(TypedDict):
+    lng: float
+    lat: float
 
 
 class OtnPathGraphService:
-    """OTN 路径图服务 - 单例模式"""
-    
-    _instance = None
-    _graph = None
-    _node_index = None  # 空间索引：用于快速查找最近节点
-    
-    def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
-    
-    def __init__(self):
-        if self._graph is None:
-            self._load_graph()
-    
-    def _load_graph(self):
-        """加载 OTN 路径数据并构建图"""
-        if not HAS_NETWORKX:
-            print('[OtnPathGraphService] NetworkX 未安装，路径计算不可用')
-            return
-        
-        print('[OtnPathGraphService] 正在从数据库加载 OtnPath 数据...')
-        
-        # 构建图
-        self._graph = nx.Graph()
-        self._node_index = {}
-        
-        # 从数据库加载路径数据
-        try:
-            from netbox_otnfaults.models import OtnPath
-            
-            # 查询所有有效路径（geometry 不为空）
-            paths = OtnPath.objects.exclude(geometry__isnull=True).exclude(geometry={})
-            path_count = paths.count()
-            
-            print(f'[OtnPathGraphService] 找到 {path_count} 条有效路径')
-            
-            if path_count == 0:
-                print('[OtnPathGraphService] 警告：未找到任何有效路径数据')
-                return
-            
-            edge_count = 0
-            skip_count = 0
-            skip_reasons = {}
-            
-            for path in paths:
-                geometry = path.geometry
-                
-                # 🔧 兼容两种格式：
-                # 1. 标准 GeoJSON: {"type": "LineString", "coordinates": [...]}
-                # 2. 简化格式: [[lng, lat], ...](直接是坐标数组)
-                coords = None
-                
-                if isinstance(geometry, dict):
-                    # 标准 GeoJSON 格式
-                    geom_type = geometry.get('type')
-                    if geom_type != 'LineString':
-                        skip_count += 1
-                        reason = f'type不是LineString(type={geom_type})'
-                        skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
-                        if skip_count <= 3:
-                            print(f'[OtnPathGraphService] 跳过 {path.name}: {reason}')
-                        continue
-                    coords = geometry.get('coordinates', [])
-                    
-                elif isinstance(geometry, list):
-                    # 简化格式：直接是坐标数组
-                    coords = geometry
-                    
+    def __init__(self, paths: QuerySet) -> None:
+        self.versions: list[tuple[int, Any]] = []
+        self._graph = self._load_graph(paths) if nx is not None else None
+
+    def _load_graph(self, paths: QuerySet) -> nx.Graph:
+        graph = nx.Graph()
+        for pk, updated, geometry in paths.values_list('pk', 'last_updated', 'geometry').iterator():
+            self.versions.append((pk, updated))
+            lines = [geometry]
+            if isinstance(geometry, dict):
+                if geometry.get('type') == 'LineString':
+                    lines = [geometry.get('coordinates')]
+                elif geometry.get('type') == 'MultiLineString':
+                    lines = geometry.get('coordinates')
                 else:
-                    skip_count += 1
-                    reason = f'geometry格式错误(类型:{type(geometry).__name__})'
-                    skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
-                    if skip_count <= 3:
-                        print(f'[OtnPathGraphService] 跳过 {path.name}: {reason}')
                     continue
-                
-                # 验证坐标数据
-                if not coords or len(coords) < 2:
-                    skip_count += 1
-                    reason = f'坐标点数不足(len={len(coords) if coords else 0})'
-                    skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
-                    if skip_count <= 3:
-                        print(f'[OtnPathGraphService] 跳过 {path.name}: {reason}')
+            if not isinstance(lines, list):
+                continue
+
+            for line in lines:
+                if not isinstance(line, list):
                     continue
-                
-                # 将线段拆分为边
-                for i in range(len(coords) - 1):
-                    coord1 = tuple(coords[i][:2])  # [lng, lat]
-                    coord2 = tuple(coords[i + 1][:2])
-                    
-                    # 添加节点
-                    node1 = self._get_or_create_node(coord1)
-                    node2 = self._get_or_create_node(coord2)
-                    
-                    # 计算边长度
-                    length = self._haversine(coord1, coord2)
-                    
-                    # 添加边（使用路径名称和光缆类型作为额外属性）
-                    self._graph.add_edge(
-                        node1, node2,
-                        weight=length,
-                        path_name=path.name,
-                        cable_type=path.cable_type
-                    )
-                    edge_count += 1
-            
-            node_count = self._graph.number_of_nodes()
-            print(f'[OtnPathGraphService] 图构建完成: {node_count} 节点, {edge_count} 边')
-            
-            # 打印跳过统计
-            if skip_count > 0:
-                print(f'[OtnPathGraphService] 跳过 {skip_count}/{path_count} 条路径，原因统计:')
-                for reason, count in skip_reasons.items():
-                    print(f'  - {reason}: {count} 条')
-            
-        except Exception as e:
-            print(f'[OtnPathGraphService] 加载路径数据时出错: {e}')
-            import traceback
-            traceback.print_exc()
-    
-    def _get_or_create_node(self, coord):
-        """获取或创建节点，使用坐标精度截断避免重复"""
-        # 将坐标截断到 5 位小数（约 1 米精度）
-        key = (round(coord[0], 5), round(coord[1], 5))
-        
-        if key not in self._node_index:
-            self._node_index[key] = key
-            self._graph.add_node(key, lng=key[0], lat=key[1])
-        
-        return key
-    
-    def _haversine(self, coord1, coord2):
-        """计算两点间距离（米）"""
-        R = 6371000
-        lat1, lat2 = math.radians(coord1[1]), math.radians(coord2[1])
-        dlat = math.radians(coord2[1] - coord1[1])
-        dlng = math.radians(coord2[0] - coord1[0])
-        
-        a = math.sin(dlat/2)**2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlng/2)**2
-        c = 2 * math.atan2(math.sqrt(a), math.sqrt(1-a))
-        
-        return R * c
-    
-    def find_nearest_node(self, lng, lat, max_distance=50000):
-        """查找最近的图节点（暴力搜索，后续可优化为 R-tree）"""
+                for start, end in pairwise(map(self._normalize_node, line)):
+                    if start is not None and end is not None and start != end:
+                        graph.add_edge(start, end, weight=self._haversine(start, end))
+
+        logger.info('OTN 路径图已加载：%d 个节点，%d 条边', graph.number_of_nodes(), graph.number_of_edges())
+        return graph
+
+    @staticmethod
+    def _normalize_node(point: Any) -> Coordinate | None:
+        if not isinstance(point, (list, tuple)) or len(point) < 2:
+            return None
+        try:
+            lng, lat = float(point[0]), float(point[1])
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if -180 <= lng <= 180 and -90 <= lat <= 90:
+            return round(lng, 5), round(lat, 5)
+        return None
+
+    @staticmethod
+    def _haversine(start: Coordinate, end: Coordinate) -> float:
+        lng1, lat1 = map(math.radians, start)
+        lng2, lat2 = map(math.radians, end)
+        a = math.sin((lat2 - lat1) / 2) ** 2 + (
+            math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
+        )
+        return 2 * 6371000 * math.asin(math.sqrt(min(a, 1)))
+
+    def find_nearest_node(self, lng: float, lat: float, max_distance: float = 50000) -> Coordinate | None:
         if not self._graph:
             return None
-        
-        target = (lng, lat)
-        min_dist = float('inf')
+
         nearest = None
-        
-        for node in self._graph.nodes():
-            dist = self._haversine(target, node)
-            if dist < min_dist and dist <= max_distance:
-                min_dist = dist
+        nearest_distance = max_distance
+        for node in self._graph:
+            distance = self._haversine((lng, lat), node)
+            if distance <= max_distance and (nearest is None or distance < nearest_distance):
                 nearest = node
-        
+                nearest_distance = distance
         return nearest
-    
-    def calculate_route(self, waypoints):
-        """
-        计算经过所有途经点的最短路径
-        
-        Args:
-            waypoints: [{'lng': float, 'lat': float}, ...]
-            
-        Returns:
-            {
-                'success': bool,
-                'route': {
-                    'geometry': GeoJSON LineString,
-                    'length_meters': float
-                },
-                'error': str (if failed)
-            }
-        """
-        if not HAS_NETWORKX:
-            return {'success': False, 'error': 'NetworkX 未安装'}
-        
-        if not self._graph or self._graph.number_of_nodes() == 0:
-            return {'success': False, 'error': 'OTN 路径图未加载或为空'}
-        
+
+    def calculate_route(self, waypoints: list[Waypoint]) -> dict[str, Any]:
         if len(waypoints) < 2:
             return {'success': False, 'error': '至少需要两个途经点'}
-        
-        # 将途经点映射到图节点（增大搜索范围到 100km）
+        if nx is None:
+            return self._fallback_straight_line(waypoints, '路由服务缺少 NetworkX 依赖')
+        if not self.is_available():
+            return self._fallback_straight_line(waypoints, '没有可用于计算路由的光缆路径数据')
+
         route_nodes = []
         for wp in waypoints:
             node = self.find_nearest_node(wp['lng'], wp['lat'], max_distance=100000)
             if node is None:
-                # 找不到最近节点，返回直线
-                print(f'[OtnPathGraphService] 途经点 ({wp["lng"]:.6f}, {wp["lat"]:.6f}) 附近没有 OTN 路径，使用直线')
-                return self._fallback_straight_line(waypoints)
+                return self._fallback_straight_line(waypoints, '选点附近没有可用光缆路径')
             route_nodes.append(node)
-        
-        # 计算分段最短路径
+
         full_path = [route_nodes[0]]
-        total_length = 0
-        
-        for i in range(len(route_nodes) - 1):
+        total_length = 0.0
+        for start, end in pairwise(route_nodes):
             try:
-                path = nx.shortest_path(self._graph, route_nodes[i], route_nodes[i+1], weight='weight')
-                # 跳过第一个节点（已在上一段末尾）
-                full_path.extend(path[1:])
-                
-                # 累加长度
-                for j in range(len(path) - 1):
-                    edge_data = self._graph.get_edge_data(path[j], path[j+1])
-                    total_length += edge_data.get('weight', 0)
-                    
+                path = nx.shortest_path(self._graph, start, end, weight='weight')
             except nx.NetworkXNoPath:
-                # 无可达路径，返回直线
-                print(f'[OtnPathGraphService] 节点 {i} 到 {i+1} 之间无可达路径，使用直线')
-                return self._fallback_straight_line(waypoints)
-        
-        # 构建 GeoJSON 几何
-        coordinates = [[node[0], node[1]] for node in full_path]
-        
+                return self._fallback_straight_line(waypoints, '选点之间没有连通的光缆路径')
+            full_path.extend(path[1:])
+            total_length += sum(self._graph[a][z]['weight'] for a, z in pairwise(path))
+
+        if len(full_path) < 2:
+            return self._fallback_straight_line(waypoints, '选点匹配到了同一个光缆路径节点')
         return {
             'success': True,
             'route': {
-                'geometry': {
-                    'type': 'LineString',
-                    'coordinates': coordinates
-                },
-                'length_meters': total_length
-            }
+                'geometry': {'type': 'LineString', 'coordinates': [list(node) for node in full_path]},
+                'length_meters': total_length,
+            },
         }
-    
-    def _fallback_straight_line(self, waypoints):
-        """返回直线连接作为降级方案"""
-        coordinates = [[wp['lng'], wp['lat']] for wp in waypoints]
-        
-        # 计算直线距离
-        total_length = 0
-        for i in range(len(waypoints) - 1):
-            coord1 = (waypoints[i]['lng'], waypoints[i]['lat'])
-            coord2 = (waypoints[i+1]['lng'], waypoints[i+1]['lat'])
-            total_length += self._haversine(coord1, coord2)
-        
+
+    def _fallback_straight_line(self, waypoints: list[Waypoint], reason: str) -> dict[str, Any]:
+        coordinates = [(wp['lng'], wp['lat']) for wp in waypoints]
         return {
             'success': True,
             'route': {
-                'geometry': {
-                    'type': 'LineString',
-                    'coordinates': coordinates
-                },
-                'length_meters': total_length
+                'geometry': {'type': 'LineString', 'coordinates': [list(point) for point in coordinates]},
+                'length_meters': sum(self._haversine(start, end) for start, end in pairwise(coordinates)),
             },
             'fallback': True,
-            'message': '使用直线连接'
+            'message': f'{reason}，已使用直线连接。',
         }
-    
-    def is_available(self):
-        """检查服务是否可用"""
-        return HAS_NETWORKX and self._graph is not None and self._graph.number_of_nodes() > 0
+
+    def is_available(self) -> bool:
+        return self._graph is not None and self._graph.number_of_edges() > 0
 
 
-# 全局单例
-_otn_path_graph_service = None
+_otn_path_graph_service: OtnPathGraphService | None = None
 
-def get_otn_path_graph_service():
-    """获取 OTN 路径图服务单例"""
+
+def get_otn_path_graph_service(user: Any = None) -> OtnPathGraphService:
+    from ..models import OtnPath
+
     global _otn_path_graph_service
-    if _otn_path_graph_service is None:
-        _otn_path_graph_service = OtnPathGraphService()
-    return _otn_path_graph_service
+    # The offline diagnostic script runs without a request user.
+    paths = OtnPath.objects.all() if user is None else OtnPath.objects.restrict(user, 'view')
+    paths = paths.exclude(geometry__isnull=True).exclude(geometry={}).exclude(geometry=[]).order_by('pk')
+    cached = _otn_path_graph_service
+    if cached is not None and cached.versions == list(paths.values_list('pk', 'last_updated')):
+        return cached
+
+    service = OtnPathGraphService(paths)
+    # Publish only a complete graph. Retry on the next request if no data was available.
+    if service.is_available():
+        _otn_path_graph_service = service
+    return service

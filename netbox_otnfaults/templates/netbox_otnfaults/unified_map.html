@@ -88,6 +88,9 @@
   href="{% static 'netbox_otnfaults/css/fault_popup_animations.css' %}"
 />
 {% if map_mode == 'route_editor' %}
+<template id="route-warning-toast">
+  {% include 'inc/toast.html' with status='warning' title='沿线路由' message='' only %}
+</template>
 <link
   rel="stylesheet"
   href="{% static 'netbox_otnfaults/css/route_editor.css' %}"
@@ -152,6 +155,7 @@
     layers: {{ layers_config|safe }},
     projection: '{{ projection }}',
     mapDataUrl: '{{ map_data_url|escapejs }}',
+    {% if route_snapper_url %}routeSnapperUrl: '{{ route_snapper_url|escapejs }}',{% endif %}
     pathGroupOverlaysUrl: '{{ path_group_overlays_url|escapejs }}',
     mapPeriodLabel: '{{ map_period_label|default_if_none:""|escapejs }}',
     mapStylePreferences: {{ map_style_preferences|default:"{}"|safe }},

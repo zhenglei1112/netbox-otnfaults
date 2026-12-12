@@ -51,7 +51,7 @@ const RouteEditorModePlugin = {
         console.log('[RouteEditorMode] 初始化线路设计器');
 
         // 初始化路径吸附服务
-        this.routeSnapperService = new window.RouteSnapperService();
+        this.routeSnapperService = new window.RouteSnapperService(this.config.routeSnapperUrl, this.config.csrfToken);
 
         // 初始化图层
         this._initLayers();
@@ -245,70 +245,86 @@ const RouteEditorModePlugin = {
     },
 
     /**
-     * 添加路径（调用后端 API 计算高速公路路径）
+     * 沿已有光缆路径计算相邻站点之间的路由。
      */
     async _addPathAsync(siteA, siteZ) {
         const pathId = `path_${Date.now()}`;
-
-        // 调用路径吸附服务
+        const paths = this.designData.paths;
+        const start = siteA.coordinates;
+        const end = siteZ.coordinates;
         const waypoints = [
-            { lng: siteA.coordinates[0], lat: siteA.coordinates[1] },
-            { lng: siteZ.coordinates[0], lat: siteZ.coordinates[1] }
+            { lng: start[0], lat: start[1] },
+            { lng: end[0], lat: end[1] }
         ];
 
-        console.log('[RouteEditorMode] 计算路径:', siteA.name, '->', siteZ.name);
-
         const result = await this.routeSnapperService.calculateRoute(waypoints);
-
-        // 检查结果有效性
-        if (!result || !result.route || !result.route.geometry) {
-            console.error('[RouteEditorMode] 路径计算返回无效结果:', result);
-            // 使用直线作为备选
-            const fallbackGeometry = {
-                type: 'LineString',
-                coordinates: [siteA.coordinates, siteZ.coordinates]
-            };
-            const path = {
-                id: pathId,
-                name: `${siteA.name} - ${siteZ.name}`,
-                site_a_id: siteA.id,
-                site_z_id: siteZ.id,
-                waypoints: [],
-                geometry: fallbackGeometry,
-                length_meters: this._calculateDistance(siteA.coordinates, siteZ.coordinates),
-                is_highway: false,
-                properties: {}
-            };
-            this.designData.paths.push(path);
-            this._updateMetadata();
-            this._updateMapDisplay();
-            this._updateSidebar();
+        const siteIndex = this.designData.sites.indexOf(siteA);
+        if (paths !== this.designData.paths || siteIndex === -1 ||
+            this.designData.sites[siteIndex + 1] !== siteZ ||
+            siteA.coordinates !== start || siteZ.coordinates !== end) {
             return;
         }
 
-        const path = {
+        const route = result?.route;
+        const geometry = route?.geometry;
+        const hasRoute = result?.success && geometry?.type === 'LineString' &&
+            geometry.coordinates?.length >= 2 && Number.isFinite(route.length_meters);
+
+        paths.push({
             id: pathId,
             name: `${siteA.name} - ${siteZ.name}`,
             site_a_id: siteA.id,
             site_z_id: siteZ.id,
             waypoints: [],
-            geometry: result.route.geometry,
-            length_meters: result.route.length_meters,
-            is_highway: !result.fallback,
+            geometry: hasRoute ? geometry : { type: 'LineString', coordinates: [start, end] },
+            length_meters: hasRoute ? route.length_meters : this._calculateDistance(start, end),
+            is_highway: Boolean(hasRoute && !result.fallback),
             properties: {}
-        };
+        });
 
-        this.designData.paths.push(path);
-
-        // 更新统计
         this._updateMetadata();
-
-        // 更新地图和侧边栏
         this._updateMapDisplay();
         this._updateSidebar();
+        this._saveToLocalStorage();
 
-        if (result.fallback) {
-            console.warn('[RouteEditorMode] 降级为直线连接:', result.error || result.message);
+        if (!hasRoute || result.fallback) {
+            this._showRouteWarning(result?.message || '无法获取沿线路由，已使用直线连接。');
+        }
+    },
+
+    _showRouteWarning(message) {
+        const container = document.getElementById('django-messages');
+        const template = document.getElementById('route-warning-toast');
+        if (!container || !template) return;
+
+        this._removeRouteWarning?.();
+
+        const toast = template.content.firstElementChild.cloneNode(true);
+        toast.dataset.routeWarning = '';
+        toast.querySelector('.toast-body').textContent = message;
+        container.append(toast);
+
+        const Toast = window.bootstrap?.Toast;
+        if (Toast) {
+            const instance = Toast.getOrCreateInstance(toast, { animation: false });
+            this._removeRouteWarning = () => {
+                instance.dispose();
+                toast.remove();
+                this._removeRouteWarning = null;
+            };
+            toast.addEventListener('hidden.bs.toast', this._removeRouteWarning, { once: true });
+            instance.show();
+        } else {
+            // Some NetBox versions bundle Bootstrap without exposing it globally.
+            toast.classList.add('show');
+            const delay = Number(toast.dataset.bsDelay);
+            this._removeRouteWarning = () => {
+                window.clearTimeout(timeout);
+                toast.remove();
+                this._removeRouteWarning = null;
+            };
+            const timeout = window.setTimeout(this._removeRouteWarning, Number.isFinite(delay) && delay > 0 ? delay : 5000);
+            toast.querySelector('[data-bs-dismiss="toast"]')?.addEventListener('click', this._removeRouteWarning);
         }
     },
 
@@ -561,10 +577,14 @@ const RouteEditorModePlugin = {
      * 重新生成路径
      */
     async _regeneratePaths() {
-        this.designData.paths = [];
-        for (let i = 0; i < this.designData.sites.length - 1; i++) {
-            await this._addPathAsync(this.designData.sites[i], this.designData.sites[i + 1]);
+        const sites = [...this.designData.sites];
+        const paths = this.designData.paths = [];
+        for (let i = 0; i < sites.length - 1; i++) {
+            if (this.designData.paths !== paths) return;
+            await this._addPathAsync(sites[i], sites[i + 1]);
         }
+        if (this.designData.paths !== paths) return;
+        this._saveToLocalStorage();
     },
 
     /**
